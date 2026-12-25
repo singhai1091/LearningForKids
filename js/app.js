@@ -33,12 +33,29 @@ const LAND = `<svg class="land" viewBox="0 0 1200 760" preserveAspectRatio="xMid
    One record per child, kept in this browser and, when signed in, in the viewer's own private store. Newest copy wins. */
 const LS = 'learning-path-v1';
 let kids = [], active = null, gone = [];
-const makeKid = (name, age, animal) => ({ id: 'c' + Date.now().toString(36) + rnd(1e6).toString(36), u: Date.now(), name, age, pet: animal, stage: Object.fromEntries(SUBS.map(s => [s, stageForAge(age)])), on: [...SUBS], lv: Object.fromEntries(SUBS.map(s => [s, startLevel(age)])), won: {}, crowns: {}, hard: false, open: false, goal: age < 3 ? 1 : 3, len: age < 3 ? 4 : age < 5 ? 5 : 8, voice: true, letters: 'small', skills: {}, days: {}, missed: {}, stories: [] });
-// Children saved before the 40-level trails: start each subject at the first level of their old stage and carry stars over to matching levels.
+const makeKid = (name, age, level, animal) => ({ id: 'c' + Date.now().toString(36) + rnd(1e6).toString(36), u: Date.now(), v: 3, name, age, level, pet: animal, stage: {}, plays: {}, on: [...SUBS], open: false, goal: age < 3 ? 1 : 3, len: age < 3 ? 4 : age < 5 ? 5 : 8, voice: true, letters: 'small', skills: {}, days: {}, missed: {}, stories: [] });
+// Each age and difficulty keeps its own place: at = the next stage, won = stars and crowns = hard-mode wins, all by stream.
+const playOf = k => { const p = (k.plays ||= {})[`${k.age}-${k.level}`] ||= {}; p.at ||= {}; p.won ||= {}; p.crowns ||= {}; for (const s of SUBS) p.at[s] ||= 1; return p; };
+// Children saved before the 50 stages had one trail of levels, eight to each two years of age. Their place moves to the same point
+// in the new stages, and stars move to the first stage that practises the same skill. The old fields stay in the record.
+const OLD_SKILLS = {
+  phonics: 'animals animals findanimal noises findnoise findanimal findanimal mix first first first cases cases starts rhyme mix build3 build3 middle build4 build4 rhyme build4 mix teams teams magic bossy long build5 build6 mix spelling build8 syllables parts ends spelling hardends mix chunks joined samesound roots clues tough build8 mix'.split(' '),
+  maths: 'countme countme biglittle shapes findshape lots countme mix howmany howmany morefewer findshape picpattern howmany onemore mix sums10 sums10 frames bonds sums100 sums100 steps2 mix sums100 sums100 place missing groups times steps2 mix times times times sums1000 fractions equalfrac problems mix order decimals negatives percents area findx twostep mix'.split(' '),
+  english: 'firstwords firstwords firstwords point point firstwords point mix listen colours feelings listen whichone riddles listen mix readword yesno sent3 sent3 plurals plurals readsent mix readsent opposites doing describing stops tense sent5 mix passages passages grammar homophones synonyms joining sent7 mix deep rich idioms wordclass trickygram sent10 deep mix'.split(' '),
+  writing: 'paint lines1 paint lines1 paint lines1 lines1 mix lines2 letters1 letters1 letters1 nums1 nums1 letters1 mix letters2 letters2 nums2 words1 words2 type1 type1 mix words3 type1 type1 correct story1 type2 story1 mix type2 fix correct story2 typeclue story2 story2 mix fix typeclue storyopinion type3 storydescribe storyopinion story2 mix'.split(' '),
+  matching: 'same same pairs2 same pairs2 same pairs4 mix pairs4 casepairs dots pairs4 casepairs same pairs4 mix wordpairs letterpic dots sumpairs wordpairs rhymepairs pairs6 mix opps doubles sumpairs rhymepairs timespairs past opps mix syns timespairs equalpairs young timespairs capitals syns mix syns percentpairs rootpairs decimalpairs squares timespairs capitals mix'.split(' '),
+};
 function upgrade(k) {
-  if (k.lv) { for (const s of SUBS) if (k.lv[s] === 40 && k.won?.[s]?.[40] >= 2) k.lv[s] = 41; return k; } // the trail used to end at 40
-  k.lv = {}; k.won = {}; k.open = false;
-  for (const s of SUBS) { k.lv[s] = ((k.stage?.[s] || stageForAge(k.age)) - 1) * PER + 1; for (const [key, v] of Object.entries(k.skills || {})) { const id = key.split('.')[1]; if (!key.startsWith(s + '.') || !v.best) continue; const i = LEVELS[s].findIndex((l, i) => l.id === id && i + 1 >= k.lv[s]); if (i >= 0 && i < k.lv[s] + PER - 1) (k.won[s] ||= {})[i + 1] = v.best; } while (k.lv[s] < TOP && k.won[s]?.[k.lv[s]] >= 2) k.lv[s]++; }
+  if (k.v === 3) return k;
+  k.v = 3; k.level = k.hard ? 'expert' : 'medium'; k.stage ||= {}; k.age ||= 5; const p = playOf(k), first = Math.floor((k.age - 1) / 2) * 8;
+  for (const s of SUBS) {
+    const lv = k.lv?.[s] || ((k.stage[s] || Math.ceil(k.age / 2)) - 1) * 8 + 1;
+    p.at[s] = Math.min(46, Math.max(1, 1 + Math.floor((lv - 1 - first) / 8 * TOP)));
+    const list = stagesFor(s, k.age, k.level);
+    const carry = (skill, stars) => { const i = list.findIndex((x, i) => x.id === skill && !p.won[s]?.[i + 1]); if (i >= 0) { (p.won[s] ||= {})[i + 1] = stars; if (i + 1 >= p.at[s] && stars > 1) p.at[s] = Math.min(TOP, i + 2); } };
+    if (k.won) for (const [n, stars] of Object.entries(k.won[s] || {})) carry(OLD_SKILLS[s]?.[n - 1], stars);
+    else for (const [key, v] of Object.entries(k.skills || {})) if (key.startsWith(s + '.') && v.best) carry(key.split('.')[1], v.best);
+  }
   return k;
 }
 const kid = () => kids.find(k => k.id === active);
@@ -69,7 +86,7 @@ async function connect() {
       kids.forEach(k => { if (!seen.has(k.id)) dirty.add(k.id); });
       if (!kid()) active = kids[0]?.id || null;
       keepLocal(); if (dirty.size || gone.length) push();
-      if (changed && ['home', 'setup'].includes(V.v) && !document.activeElement?.matches('input')) { if (V.v === 'setup' && !V.add && kids.length) V = { v: 'home' }; render(); }
+      if (changed && ['home', 'setup', 'choose'].includes(V.v) && !document.activeElement?.matches('input')) { if (V.v === 'setup' && !V.add && kids.length) V = { v: 'choose' }; render(); }
     }, () => { cloud = 'off'; });
   } catch { cloud = 'off'; }
 }
@@ -88,26 +105,26 @@ function chime(notes) { if (kid() && !kid().voice) return; try { ac ||= new (win
 const GOOD = [523, 659, 784], OOPS = [262, 233];
 
 /* ---------- views ---------- */
-let V = { v: kids.length ? 'home' : 'setup' }, R = null;
+let V = { v: kids.length ? 'choose' : 'setup' }, R = null;
 const go = v => { hush(); V = v; if (v.v !== 'play') R = null; render(); scrollTo(0, 0); };
 const act = (el, fn) => el && el.addEventListener('click', fn);
-const won = (s, n, k = kid()) => k.won[s]?.[n] || 0, isOpen = (s, n, k = kid()) => k.open || n <= k.lv[s] || won(s, n, k) > 0;
-const setLevel = (k, s, n) => { k.lv[s] = n; k.stage[s] = stageOf(n); };
+const won = (s, n, k = kid()) => playOf(k).won[s]?.[n] || 0, isOpen = (s, n, k = kid()) => k.open || n <= playOf(k).at[s] || won(s, n, k) > 0;
+const stages = (s, k = kid()) => stagesFor(s, k.age, k.level), choiceName = k => `Age ${k.age} · ${LEVELS[k.level].name}`;
 const todayRounds = k => k.days[dayKey()]?.r || 0;
 function nextStop(k) { const today = k.days[dayKey()]?.s || {}; return [...k.on].sort((a, b) => (today[a] || 0) - (today[b] || 0) || SUBS.indexOf(a) - SUBS.indexOf(b))[0]; }
 function render() {
   roadRO.disconnect();
-  ({ home, setup, subject, play, gate, adult })[V.v]();
+  ({ home, setup, choose, subject, play, gate, adult })[V.v]();
 }
 
 function home() {
   const k = kid(); if (!k) { V = { v: 'setup' }; return setup(); }
   const next = nextStop(k), done = todayRounds(k);
-  app.innerHTML = `<main class="home">${LAND}<div class="bar"><button class="pill who" id="who" aria-label="Change child">${pet(k.pet)}<span>${esc(k.name)}</span></button><span class="sp"></span><button class="pill" id="adult">Grown-ups</button></div>
+  app.innerHTML = `<main class="home">${LAND}<div class="bar"><button class="pill who" id="who" aria-label="Change child">${pet(k.pet)}<span>${esc(k.name)}</span></button><button class="pill" id="pick" aria-label="Change age and difficulty">${choiceName(k)}</button><span class="sp"></span><button class="pill" id="adult">Grown-ups</button></div>
   <div class="hello"><h1>Where shall we go, ${esc(k.name)}?</h1><p class="today" aria-label="${done} of ${k.goal} games done today">${Array.from({ length: k.goal }, (_, i) => star(i < done)).join('')}<span>&nbsp;${done >= k.goal ? 'Today’s goal is done!' : `${done} of ${k.goal} games today`}</span></p></div>
-  <div class="map"><svg class="road" aria-hidden="true"></svg>${k.on.map(s => `<button class="stop" data-s="${s}">${art(s)}${s === next ? pet(k.pet, 'me') : ''}<b>${SUBJECTS[s].name}</b><em>Level ${k.lv[s]}</em></button>`).join('')}</div></main>`;
+  <div class="map"><svg class="road" aria-hidden="true"></svg>${k.on.map(s => `<button class="stop" data-s="${s}">${art(s)}${s === next ? pet(k.pet, 'me') : ''}<b>${SUBJECTS[s].name}</b><em>Stage ${playOf(k).at[s]} of ${TOP}</em></button>`).join('')}</div></main>`;
   $$('.stop').forEach(b => act(b, () => { say(SUBJECTS[b.dataset.s].name); const s = b.dataset.s; V = { v: 'subject', s }; render(); scrollTo(0, 0); }));
-  act($('#who'), () => go({ v: 'setup', add: 1 })); act($('#adult'), () => go({ v: 'gate' }));
+  act($('#who'), () => go({ v: 'choose' })); act($('#adult'), () => go({ v: 'gate' })); act($('#pick'), () => go({ v: 'choose' }));
   roadRO.observe($('.map'));
 }
 const roadRO = new ResizeObserver(() => {
@@ -118,36 +135,54 @@ const roadRO = new ResizeObserver(() => {
   $('.road').innerHTML = `<path d="${d}" fill="none" stroke="var(--edge)" stroke-width="${tall ? 46 : 62}"/><path d="${d}" fill="none" stroke="var(--road)" stroke-width="${tall ? 36 : 50}"/><path d="${d}" fill="none" stroke="var(--edge)" stroke-width="4" stroke-dasharray="2 20" stroke-linecap="round"/>`;
 });
 
+const ageButtons = age => `<div class="ages">${Array.from({ length: 10 }, (_, i) => `<button type="button" data-a="${i + 1}" aria-pressed="${age === i + 1}">${i + 1}</button>`).join('')}</div>`;
+const levelButtons = (level, age, k) => `<div class="levels">${Object.entries(LEVELS).map(([id, l], i) => { const p = k?.plays?.[`${age}-${id}`], best = p ? Math.max(...SUBS.map(s => p.at?.[s] || 1)) : 0; return `<button type="button" data-l="${id}" aria-pressed="${level === id}"><span class="bars" aria-hidden="true">${[0, 1, 2].map(n => `<i class="${n <= i ? 'on' : ''}"></i>`).join('')}</span><strong>${l.name}</strong><small>${best > 1 ? `Reached stage ${best}` : l.about(age)}</small></button>`; }).join('')}</div>`;
+function wireChoice(d, k) {
+  const levels = () => { $('.levels').outerHTML = levelButtons(d.level, d.age, k); wire(); };
+  const wire = () => $$('[data-l]').forEach(b => act(b, () => { d.level = b.dataset.l; press('[data-l]', b); }));
+  $$('[data-a]').forEach(b => act(b, () => { d.age = +b.dataset.a; press('[data-a]', b); levels(); })); wire();
+}
+// A new child: age and difficulty first, then name and animal.
 function setup() {
-  const d = V.d ||= { name: '', age: 5, pet: 'fox' };
-  app.innerHTML = `<main class="home" style="justify-content:center">${LAND}<form class="setup"><h1>Who is learning today?</h1>${V.add && kids.length ? `<div class="row">${kids.map(k => `<button type="button" class="pill who" style="background:var(--soft)" data-k="${k.id}">${pet(k.pet)}<span>${esc(k.name)}</span></button>`).join('')}</div><h2>Add another child</h2>` : ''}
+  const d = V.d ||= { name: '', age: 5, level: 'medium', pet: 'fox' };
+  app.innerHTML = `<main class="home" style="justify-content:center">${LAND}<form class="setup"><h1>${V.add ? 'Add a child' : 'Choose an age to start'}</h1>
+  <div><span class="lab">Age</span>${ageButtons(d.age)}</div><div><span class="lab">Difficulty</span>${levelButtons(d.level, d.age)}</div>
   <div><label for="kname">Name</label><input type="text" id="kname" maxlength="16" autocomplete="off" placeholder="First name or nickname" value="${esc(d.name)}"></div>
-  <div><span class="lab">Age</span><div class="ages">${Array.from({ length: 10 }, (_, i) => `<button type="button" data-a="${i + 1}" aria-pressed="${d.age === i + 1}">${i + 1}</button>`).join('')}</div></div>
   <div><span class="lab">Animal friend</span><div class="pets">${petButtons(d.pet)}</div></div>
-  <div class="row"><button class="go">Start</button>${V.add ? '<button type="button" class="pill" id="cancel" style="background:var(--soft)">Back to the map</button>' : ''}</div></form></main>`;
-  $('#kname').addEventListener('input', e => d.name = e.target.value);
-  $$('[data-a]').forEach(b => act(b, () => { d.age = +b.dataset.a; press('[data-a]', b); }));
+  <div class="row"><button class="go">Load my ${TOP} stages</button>${V.add ? '<button type="button" class="pill" id="cancel" style="background:var(--soft)">Back</button>' : ''}</div></form></main>`;
+  $('#kname').addEventListener('input', e => d.name = e.target.value); wireChoice(d);
   $$('[data-p]').forEach(b => act(b, () => { d.pet = b.dataset.p; press('[data-p]', b); }));
-  $$('[data-k]').forEach(b => act(b, () => { active = b.dataset.k; keepLocal(); go({ v: 'home' }); }));
-  act($('#cancel'), () => go({ v: 'home' }));
-  $('form').addEventListener('submit', e => { e.preventDefault(); const k = makeKid(d.name.trim() || 'Explorer', d.age, d.pet); kids.push(k); active = k.id; save(k); go({ v: 'home' }); });
+  act($('#cancel'), () => go({ v: 'choose' }));
+  $('form').addEventListener('submit', e => { e.preventDefault(); const k = makeKid(d.name.trim() || 'Explorer', d.age, d.level, d.pet); kids.push(k); active = k.id; save(k); go({ v: 'home' }); });
+}
+// A returning child: pick who is playing, the age and the difficulty, then load that game where they left it.
+function choose() {
+  const k = kid(); if (!k) { V = { v: 'setup' }; return setup(); }
+  if (V.d?.id !== k.id) V.d = { id: k.id, age: k.age, level: k.level }; const d = V.d;
+  app.innerHTML = `<main class="home" style="justify-content:center">${LAND}<form class="setup"><h1>Ready to play, ${esc(k.name)}?</h1>
+  <div class="row">${kids.map(c => `<button type="button" class="pill who" data-k="${c.id}" aria-pressed="${c.id === k.id}" style="${c.id === k.id ? 'background:#2553cc;color:#fff' : 'background:var(--soft)'}">${pet(c.pet)}<span>${esc(c.name)}</span></button>`).join('')}<button type="button" class="pill" id="add" style="background:var(--soft)">Add a child</button></div>
+  <div><span class="lab">Age</span>${ageButtons(d.age)}</div><div><span class="lab">Difficulty</span>${levelButtons(d.level, d.age, k)}</div>
+  <div class="row"><button class="go">Load my ${TOP} stages</button></div></form></main>`;
+  wireChoice(d, k);
+  $$('[data-k]').forEach(b => act(b, () => { active = b.dataset.k; keepLocal(); render(); })); act($('#add'), () => go({ v: 'setup', add: 1 }));
+  $('form').addEventListener('submit', e => { e.preventDefault(); if (k.age !== d.age || k.level !== d.level) { k.age = d.age; k.level = d.level; playOf(k); save(k); } go({ v: 'home' }); });
 }
 const petButtons = on => Object.keys(PETS).map(p => `<button type="button" data-p="${p}" aria-label="${p}" aria-pressed="${p === on}">${pet(p)}</button>`).join('');
 const press = (sel, b) => $$(sel).forEach(x => x.setAttribute('aria-pressed', x === b));
 
 function subject() {
-  const { s } = V, k = kid(), now = k.lv[s], got = Object.values(k.won[s] || {}).reduce((a, b) => a + b, 0);
-  app.innerHTML = `<main class="sub ${s}"><div class="bar"><button class="round" id="back" aria-label="Back to the map">${BACK}</button><span class="sp"></span><span class="pill">${star(true)}${got}</span></div><div class="intro">${art(s)}<div><h1>${SUBJECTS[s].name}</h1><p>Level ${now} of ${TOP}: ${esc(LEVELS[s][now - 1].title)}</p><button class="go" id="now">Play level ${now}</button></div></div>
-  <div class="trails">${STAGE_IDS.map(b => `<section><h2>${STAGES[b]}</h2><ol start="${(b - 1) * PER + 1}">${LEVELS[s].slice((b - 1) * PER, b * PER).map((l, i) => { const n = (b - 1) * PER + i + 1, open = isOpen(s, n), w = won(s, n); return `<li class="${n === now ? 'now' : ''} ${open ? '' : 'shut'} ${l.big ? 'boss' : ''}"><button data-n="${n}" ${open ? '' : 'disabled'} aria-label="Level ${n}, ${l.title}${open ? `, ${w} of 3 stars${k.crowns?.[s]?.[n] ? ', crown won' : ''}` : ', not open yet'}"><span class="num">${n === now ? pet(k.pet) : ''}<b>${n}</b>${k.crowns?.[s]?.[n] ? `<i class="crown">${CROWN}</i>` : ''}</span>${open ? starRow(w) : `<span class="stars">${LOCK}</span>`}<small>${l.title}</small></button></li>`; }).join('')}</ol></section>`).join('')}</div></main>`;
+  const { s } = V, k = kid(), p = playOf(k), list = stages(s), now = p.at[s], got = Object.values(p.won[s] || {}).reduce((a, b) => a + b, 0);
+  app.innerHTML = `<main class="sub ${s}"><div class="bar"><button class="round" id="back" aria-label="Back to the map">${BACK}</button><span class="pill">${choiceName(k)}</span><span class="sp"></span><span class="pill">${star(true)}${got}</span></div><div class="intro">${art(s)}<div><h1>${SUBJECTS[s].name}</h1><p>Stage ${now} of ${TOP}: ${esc(list[now - 1].title)}</p><button class="go" id="now">Play stage ${now}</button></div></div>
+  <div class="trails">${WORLDS.map((w, b) => `<section><h2>${w}</h2><ol start="${b * WORLD + 1}">${list.slice(b * WORLD, (b + 1) * WORLD).map((l, i) => { const n = b * WORLD + i + 1, open = isOpen(s, n), stars = won(s, n), crown = p.crowns[s]?.[n]; return `<li class="${n === now ? 'now' : ''} ${open ? '' : 'shut'} ${l.big ? 'boss' : ''}"><button data-n="${n}" ${open ? '' : 'disabled'} aria-label="Stage ${n}, ${esc(l.title)}${open ? `, ${stars} of 3 stars${crown ? ', crown won' : ''}` : ', not open yet'}"><span class="num">${n === now ? pet(k.pet) : ''}<b>${n}</b>${crown ? `<i class="crown">${CROWN}</i>` : ''}</span>${open ? starRow(stars) : `<span class="stars">${LOCK}</span>`}<small>${esc(l.title)}</small></button></li>`; }).join('')}</ol></section>`).join('')}</div></main>`;
   act($('#back'), () => go({ v: 'home' })); act($('#now'), () => startRound(s, now));
   $$('[data-n]').forEach(b => act(b, () => startRound(s, +b.dataset.n)));
 }
 
 /* ---------- a round ---------- */
-function startRound(s, n, hard = kid().hard && n > PER) {
-  const k = kid(), l = LEVELS[s][n - 1], miss = id => Object.keys(k.missed[s + '.' + id] || {});
-  HARD = hard ? 1 : 0;
-  R = { s, n, hard, id: l.id, title: l.title, qs: l.make({ n: k.len + (hard ? 4 : 0), letters: k.letters, tricky: miss(l.id), trickyFor: miss }), i: 0, ok: [], miss: 0, t: Date.now() };
+function startRound(s, n, hard = false) {
+  const k = kid(), l = stages(s)[n - 1], miss = id => Object.keys(k.missed[s + '.' + id] || {});
+  STEP = l.step + (hard ? 2 : 0);
+  R = { v: 3, s, n, hard, id: l.id, title: l.title, qs: l.make({ n: k.len + (hard ? 4 : 0), letters: k.letters, tricky: miss(l.id), trickyFor: miss }), i: 0, ok: [], miss: 0, t: Date.now() };
   go({ v: 'play' });
 }
 const Q = () => R.qs[R.i];
@@ -241,7 +276,7 @@ function qTrace(q, box) {
 function face(x) { return x.e ? `<span><span class="pic">${x.e}</span>${x.w && !x.quietWord ? `<small>${x.w}</small>` : ''}</span>` : x.dots ? show(x) : `<span class="${x.t.length < 3 ? 'one' : ''}">${esc(x.t)}</span>`; }
 function qMemory(q, box) {
   const cards = q.cards ||= shuffle(q.pairs.flatMap((p, i) => p.map(x => ({ x, i })))); let open = [], tries = 0, left = q.pairs.length, lock = false;
-  const c = cards.length; box.innerHTML = `<h1>${q.ask}</h1><div class="cards ${c === 4 ? 'c2' : c === 6 ? 'c3' : c === 10 || c === 20 ? 'c5' : ''}">${cards.map((_, i) => `<button class="down" data-i="${i}" aria-label="Card ${i + 1}, face down"></button>`).join('')}</div>`;
+  const c = cards.length; box.innerHTML = `<h1>${q.ask}</h1><div class="cards ${c === 4 ? 'c2' : c === 6 ? 'c3' : c === 10 || c > 16 ? 'c5' : ''}">${cards.map((_, i) => `<button class="down" data-i="${i}" aria-label="Card ${i + 1}, face down"></button>`).join('')}</div>`;
   const bs = $$('.cards button'), shut = b => { b.className = 'down'; b.innerHTML = ''; b.setAttribute('aria-label', `Card ${+b.dataset.i + 1}, face down`); };
   bs.forEach(b => act(b, () => {
     if (lock || !b.classList.contains('down')) return; const { x, i } = cards[b.dataset.i];
@@ -289,14 +324,14 @@ function qStory(q, box) {
 function finish() {
   const k = kid(), { s, n } = R, total = R.ok.length, pct = total ? R.ok.reduce((a, b) => a + b, 0) / total : 1, stars = pct >= .8 ? 3 : pct >= .5 ? 2 : 1;
   if (!R.saved) {
-    R.saved = 1; const w = k.won[s] ||= {}; w[n] = Math.max(w[n] || 0, stars); if (R.hard && stars === 3) { ((k.crowns ||= {})[s] ||= {})[n] = 1; R.crown = 1; }
+    R.saved = 1; const p = playOf(k), w = p.won[s] ||= {}; w[n] = Math.max(w[n] || 0, stars); if (R.hard && stars === 3) { (p.crowns[s] ||= {})[n] = 1; R.crown = 1; }
     const d = k.days[dayKey()] ||= { q: 0, c: 0, r: 0, m: 0, s: {} }; d.r++; d.s[s] = (d.s[s] || 0) + 1;
-    if (n === k.lv[s] && stars >= 2) { if (n < TOP) { setLevel(k, s, n + 1); R.up = 1; } else R.all = 1; }
+    if (n === p.at[s] && stars >= 2) { if (n < TOP) { p.at[s] = n + 1; R.up = 1; } else R.all = 1; }
     save(k); chime([523, 659, 784, 1047]);
   }
-  const done = todayRounds(k), first = R.ok.filter(x => x === 1).length, next = n < TOP && isOpen(s, n + 1, k), msg = R.all ? `You finished ${SUBJECTS[s].name}!` : ['Good try!', 'Well done!', 'Brilliant!'][stars - 1];
-  app.innerHTML = `<main class="sub ${s}"><div class="play end">${pet(k.pet)}<h1>${msg}</h1>${starRow(stars)}<p>${R.up ? `Level ${n + 1} is open: ${esc(LEVELS[s][n].title)}` : stars < 2 ? 'Get two stars to open the next level.' : total > 1 ? `${first} of ${total} on the first try` : `Level ${n} done`}</p>${R.crown ? `<p class="row" style="justify-content:center">${CROWN} You won the crown for level ${n}!</p>` : ''}${done === k.goal ? '<p>You finished today’s goal!</p>' : ''}<div class="row" style="justify-content:center">${next && stars > 1 ? `<button class="go" id="next">Level ${n + 1}</button><button class="pill" id="more">Play again</button>` : '<button class="go" id="more">Play again</button>'}${n > PER && !R.hard && stars === 3 ? `<button class="pill" id="hard">${CROWN} Try it harder</button>` : ''}<button class="pill" id="map">Back to the map</button></div></div></main>`;
-  say(R.up ? `${msg} Level ${n + 1} is open.` : msg); act($('#map'), () => go({ v: 'home' })); act($('#more'), () => startRound(s, n, R.hard)); act($('#hard'), () => startRound(s, n, true)); act($('#next'), () => startRound(s, n + 1));
+  const done = todayRounds(k), first = R.ok.filter(x => x === 1).length, next = n < TOP && isOpen(s, n + 1, k), msg = R.all ? `You finished all ${TOP} ${SUBJECTS[s].name} stages!` : ['Good try!', 'Well done!', 'Brilliant!'][stars - 1];
+  app.innerHTML = `<main class="sub ${s}"><div class="play end">${pet(k.pet)}<h1>${msg}</h1>${starRow(stars)}<p>${R.up ? `Stage ${n + 1} is open: ${esc(stages(s)[n].title)}` : stars < 2 ? 'Get two stars to open the next stage.' : total > 1 ? `${first} of ${total} on the first try` : `Stage ${n} done`}</p>${R.crown ? `<p class="row" style="justify-content:center">${CROWN} You won the crown for stage ${n}!</p>` : ''}${done === k.goal ? '<p>You finished today’s goal!</p>' : ''}<div class="row" style="justify-content:center">${next && stars > 1 ? `<button class="go" id="next">Stage ${n + 1}</button><button class="pill" id="more">Play again</button>` : '<button class="go" id="more">Play again</button>'}${k.age > 2 && !R.hard && stars === 3 ? `<button class="pill" id="hard">${CROWN} Try it harder</button>` : ''}<button class="pill" id="map">Back to the map</button></div></div></main>`;
+  say(R.up ? `${msg} Stage ${n + 1} is open.` : msg); act($('#map'), () => go({ v: 'home' })); act($('#more'), () => startRound(s, n, R.hard)); act($('#hard'), () => startRound(s, n, true)); act($('#next'), () => startRound(s, n + 1));
   $('.go').focus({ preventScroll: true });
 }
 
@@ -317,32 +352,33 @@ function adult() {
   <div class="row">${kids.map(c => `<button class="pill who" data-k="${c.id}" aria-pressed="${c.id === k.id}" style="${c.id === k.id ? 'background:#2553cc;color:#fff' : ''}">${pet(c.pet)}<span>${esc(c.name)}</span></button>`).join('')}<button class="pill" id="add">Add a child</button></div>
   <div class="two"><section><h2>Last 7 days</h2><div class="figs"><div><b>${sum('r')}</b><span>games finished</span></div><div><b>${Math.round(sum('m'))}</b><span>minutes played</span></div><div><b>${sum('q') ? Math.round(sum('c') / sum('q') * 100) + '%' : '–'}</b><span>right first time</span></div></div>
   <div class="week" role="img" aria-label="Games finished each day: ${days.map(d => `${d.name} ${d.r}`).join(', ')}">${days.map(d => `<div title="${d.full}: ${d.r} games, ${Math.round(d.m)} minutes"><em style="font-style:normal">${d.r || ''}</em><span style="height:${d.r / top * 100}%"></span>${d.name}</div>`).join('')}</div><p class="note" style="margin-top:10px">Games finished each day</p></section>
-  <section><h2>Subjects and level</h2>${SUBS.map(s => { const sk = Object.entries(k.skills).filter(([key]) => key.startsWith(s + '.')).map(x => x[1]), n = sk.reduce((a, b) => a + b.n, 0), c = sk.reduce((a, b) => a + b.c, 0), p = n ? Math.round(c / n * 100) : 0; return `<div class="lv"><strong>${SUBJECTS[s].name}</strong><div class="mid"><div class="m"><i style="width:${p}%"></i></div><p>${n ? `${p}% right first time, ${n} answers` : 'No answers yet'}</p></div><select id="lv-${s}" data-lv="${s}" aria-label="${SUBJECTS[s].name} level">${STAGE_IDS.map(b => `<optgroup label="${STAGES[b]}">${LEVELS[s].slice((b - 1) * PER, b * PER).map((l, i) => { const n = (b - 1) * PER + i + 1; return `<option value="${n}" ${n === k.lv[s] ? 'selected' : ''}>${n}. ${l.title}</option>`; }).join('')}</optgroup>`).join('')}</select></div>`; }).join('')}</section></div>
+  <section><h2>Subjects and stage</h2>${SUBS.map(s => { const sk = Object.entries(k.skills).filter(([key]) => key.startsWith(s + '.')).map(x => x[1]), n = sk.reduce((a, b) => a + b.n, 0), c = sk.reduce((a, b) => a + b.c, 0), p = n ? Math.round(c / n * 100) : 0; return `<div class="lv"><strong>${SUBJECTS[s].name}</strong><div class="mid"><div class="m"><i style="width:${p}%"></i></div><p>${n ? `${p}% right first time, ${n} answers` : 'No answers yet'}</p></div><select id="lv-${s}" data-lv="${s}" aria-label="${SUBJECTS[s].name} stage">${WORLDS.map((w, b) => `<optgroup label="${w}">${stages(s, k).slice(b * WORLD, (b + 1) * WORLD).map((l, i) => { const n = b * WORLD + i + 1; return `<option value="${n}" ${n === playOf(k).at[s] ? 'selected' : ''}>${n}. ${esc(l.title)}</option>`; }).join('')}</optgroup>`).join('')}</select></div>`; }).join('')}</section></div>
   <div class="two"><section><h2>Worth another go</h2>${missed.length ? missed.map(([key, m]) => `<p style="margin-bottom:4px"><strong>${esc(activityName(key))}</strong></p><p>${Object.keys(m).map(x => `<span class="tag">${esc(x)}</span>`).join('')}</p>`).join('') : '<p class="note">Anything missed on the first try is listed here and comes up more often until it is right.</p>'}</section>
-  <section><h2>Stories</h2>${k.stories.length ? k.stories.map(x => `<div class="tale"><strong>${esc(x.ask)}</strong> <span class="note">${esc(x.d)}</span>\n${esc(x.text)}</div>`).join('') : '<p class="note">Stories written in the ages 7–8 and 9–10 writing games are kept here.</p>'}</section></div>
+  <section><h2>Stories</h2>${k.stories.length ? k.stories.map(x => `<div class="tale"><strong>${esc(x.ask)}</strong> <span class="note">${esc(x.d)}</span>\n${esc(x.text)}</div>`).join('') : '<p class="note">Stories written in the writing stages, from about age 6, are kept here.</p>'}</section></div>
   <section class="set"><h2 style="margin:0">Make it fit ${esc(k.name)}</h2><div class="two"><div class="set"><div><label for="ename">Name</label><input type="text" id="ename" maxlength="16" value="${esc(k.name)}"></div>
-  <div><span class="lab">Age (changing it moves every subject to that age’s first level)</span><div class="ages">${Array.from({ length: 10 }, (_, i) => `<button data-set="age" data-v="${i + 1}" aria-pressed="${k.age === i + 1}">${i + 1}</button>`).join('')}</div></div>
+  <div><span class="lab">Age (each age and difficulty keeps its own place)</span><div class="ages">${Array.from({ length: 10 }, (_, i) => `<button data-set="age" data-v="${i + 1}" aria-pressed="${k.age === i + 1}">${i + 1}</button>`).join('')}</div></div>
+  <div><span class="lab">Difficulty</span>${seg('level', Object.entries(LEVELS).map(([v, l]) => [v, l.name]), k.level)}</div>
   <div><span class="lab">Animal friend</span><div class="pets">${petButtons(k.pet)}</div></div>
   <div><span class="lab">Stops on the map</span><div class="seg">${SUBS.map(s => `<button data-on="${s}" aria-pressed="${k.on.includes(s)}">${SUBJECTS[s].name}</button>`).join('')}</div></div></div>
   <div class="set"><div><span class="lab">Games a day</span>${seg('goal', [1, 2, 3, 4, 5, 6].map(x => [x, x]), k.goal)}</div><div><span class="lab">Questions in a game</span>${seg('len', [4, 5, 8, 10].map(x => [x, x]), k.len)}</div>
-  <div><span class="lab">Read questions aloud and play sounds</span>${seg('voice', [[true, 'On'], [false, 'Off']], k.voice)}</div><div><span class="lab">Levels open</span>${seg('open', [[false, 'One at a time'], [true, 'All at once']], !!k.open)}</div>
-  <div><span class="lab">Difficulty</span>${seg('hard', [[false, 'Standard'], [true, 'Hard mode']], !!k.hard)}<p class="note">Hard mode adds four questions, more wrong answers and fewer hints from level 9 up.</p></div><div><span class="lab">Letters</span>${seg('letters', [['small', 'Small: a b c'], ['big', 'Capitals: A B C']], k.letters)}</div></div></div>
+  <div><span class="lab">Read questions aloud and play sounds</span>${seg('voice', [[true, 'On'], [false, 'Off']], k.voice)}</div><div><span class="lab">Stages open</span>${seg('open', [[false, 'One at a time'], [true, 'All at once']], !!k.open)}</div>
+  <div><span class="lab">Letters</span>${seg('letters', [['small', 'Small: a b c'], ['big', 'Capitals: A B C']], k.letters)}</div></div></div>
   <p class="note">${k.age < 3 ? 'At this age, play side by side for a few minutes and name things together. ' : ''}${cloud === 'on' ? 'Progress is saved to your account and only you can see it.' : 'Progress is saved in this browser only right now.'}</p>
   <div id="danger"><button class="warn" id="del">Delete ${esc(k.name)} and all progress</button></div></section></div></main>`;
   scrollTo(0, y);
   act($('#back'), () => go({ v: 'home' })); act($('#add'), () => go({ v: 'setup', add: 1 }));
   $$('[data-k]').forEach(b => act(b, () => { active = b.dataset.k; keepLocal(); render(); }));
-  $$('[data-lv]').forEach(x => x.addEventListener('change', () => { setLevel(k, x.dataset.lv, +x.value); save(k); }));
+  $$('[data-lv]').forEach(x => x.addEventListener('change', () => { playOf(k).at[x.dataset.lv] = +x.value; save(k); }));
   $('#ename').addEventListener('input', e => { if (e.target.value.trim()) { k.name = e.target.value.trim(); save(k); } });
   $$('[data-p]').forEach(b => act(b, () => { k.pet = b.dataset.p; save(k); render(); }));
   $$('[data-on]').forEach(b => act(b, () => { const s = b.dataset.on, on = k.on.includes(s); if (on && k.on.length === 1) return; k.on = SUBS.filter(x => x === s ? !on : k.on.includes(x)); save(k); b.setAttribute('aria-pressed', !on); }));
-  $$('[data-set]').forEach(b => act(b, () => { const f = b.dataset.set, v = b.dataset.v; k[f] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; if (f === 'age') { SUBS.forEach(s => setLevel(k, s, startLevel(k.age))); } save(k); if (f === 'age') render(); else press(`[data-set=${f}]`, b); }));
+  $$('[data-set]').forEach(b => act(b, () => { const f = b.dataset.set, v = b.dataset.v; k[f] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; playOf(k); save(k); if (f === 'age' || f === 'level') render(); else press(`[data-set=${f}]`, b); }));
   act($('#del'), () => { $('#danger').innerHTML = `<div class="row"><strong>Delete everything for ${esc(k.name)}? This cannot be undone.</strong><button class="pill" id="yes" style="background:#b3261e;color:#fff">Delete</button><button class="pill" id="nope" style="background:var(--soft)">Keep</button></div>`; act($('#nope'), render); act($('#yes'), () => { kids = kids.filter(x => x !== k); gone.push(k.id); dirty.delete(k.id); active = kids[0]?.id || null; keepLocal(); push(); go({ v: kids.length ? 'adult' : 'setup' }); }); });
 }
 
 /* ---------- start ---------- */
 function start(d) {
-  if (d?.V && (kid() || d.V.v === 'setup')) { V = d.V; R = d.R || null; if (V.v === 'play' && !R?.n) V = { v: 'home' }; }
+  if (d?.V && (kid() || d.V.v === 'setup')) { V = d.V; R = d.R || null; if (V.v === 'play' && R?.v !== 3) V = { v: 'home' }; }
   render(); connect(); window.claude?.use?.('tts').then(t => voice = t).catch(() => {});
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ V, R }));

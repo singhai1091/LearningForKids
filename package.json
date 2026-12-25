@@ -3,5 +3,5 @@
   "version": "1.0.0",
   "private": true,
   "description": "Interactive learning site for children aged 1 to 10",
-  "scripts": { "test": "node tests/check-levels.js", "start": "python3 -m http.server 8000" }
+  "scripts": { "test": "node tests/check-stages.js", "start": "python3 -m http.server 8000" }
 }

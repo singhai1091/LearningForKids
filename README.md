@@ -1,6 +1,6 @@
 # Learning for Kids
 
-An interactive learning site for children aged 1 to 10. Each child follows a path with five streams: phonics, maths, English, writing and matching. Every stream has 48 levels.
+An interactive learning site for children aged 1 to 10. You choose an age and a difficulty (Medium, Intermediate or Expert), and the game loads five streams: phonics, maths, English, writing and matching. Every stream has 50 stages for every age and difficulty.
 
 ## Run it
 
@@ -14,7 +14,7 @@ Progress is saved in the browser. When the page runs as a Claude artifact, it is
 index.html            loads everything below, in order
 css/style.css         all styling
 js/core.js            shared by every stream: word pictures, random helpers, question shapes
-js/levels.js          numbers the levels and adds the mixed challenges
+js/stages.js          builds the 50 stages for each age and difficulty
 js/app.js             screens, saved progress, grown-ups view, and how each question is played
 streams/
   phonics/
@@ -22,7 +22,7 @@ streams/
   english/
   writing/
   matching/
-tests/check-levels.js makes every level many times and fails on any broken question
+tests/check-stages.js makes every stage and fails on any broken question
 ```
 
 Every stream folder has the same two files:
@@ -30,27 +30,32 @@ Every stream folder has the same two files:
 | File | What it holds |
 | --- | --- |
 | `questions.js` | The words, sentences and sums, and the functions that turn them into questions |
-| `levels.js` | The order of the levels, and the skill names grown-ups see |
+| `units.js` | Six units for each year of age, and the skill names grown-ups see |
 
-## How levels work
+## How stages work
 
-| Levels | Stage |
+A **unit** is one kind of practice at one age, such as "Magic e" at age 7. Each difficulty draws on different units:
+
+| Difficulty | Units it uses |
 | --- | --- |
-| 1–8 | Ages 1–2 |
-| 9–16 | Ages 3–4 |
-| 17–24 | Ages 5–6 |
-| 25–32 | Ages 7–8 |
-| 33–40 | Ages 9–10 |
-| 41–48 | Expert |
+| Medium | The child's age, starting with some revision from the year before |
+| Intermediate | The child's age, then a year ahead |
+| Expert | One and two years ahead, with more wrong answers from the start |
 
-- A child starts at the first level for their age. Two stars out of three open the next level.
-- Every eighth level is a challenge that mixes the seven before it.
-- From level 9 up, three stars unlock hard mode: four more questions, more wrong answers and fewer hints. Three stars there win a crown.
+`js/stages.js` spreads those units over 50 stages, in five groups of ten. Units come back several times, a step harder each time, so children keep practising while new units join in.
+
+- Every tenth stage is a challenge that mixes the nine before it.
+- Two stars out of three open the next stage.
+- From age 3, three stars unlock a harder version of the stage. Three stars there win a crown.
+- Each age and difficulty keeps its own place, stars and crowns.
+
+Ages 11 and 12 in `units.js` are there for the harder choices at ages 9 and 10.
 
 ## Change or add content
 
-- **Add a word to a level:** edit its list in `streams/<stream>/levels.js` or `questions.js`. A word shown as a picture also needs an entry in `PIC` in `js/core.js`.
-- **Change a level:** edit its line in `streams/<stream>/levels.js`. A line is `[skill id, level title, question maker]`. Keep seven lines per stage.
-- **Keep skill ids as they are.** Saved progress is stored under them.
+- **Add a word:** edit its list in `streams/<stream>/units.js` or `questions.js`. A word shown as a picture also needs an entry in `PIC` in `js/core.js`.
+- **Change a unit:** edit its line in `streams/<stream>/units.js`. A line is `[skill id, title, question maker]`. Keep six lines for each age.
+- **Change what a difficulty means:** edit `LEVELS` in `js/stages.js`.
+- **Keep skill ids and the order of units as they are where you can.** Saved progress is stored by skill id and stage number.
 
 Run `npm test` after any change.

@@ -1,8 +1,6 @@
 // Shared by every stream: word pictures, random helpers and the shapes a question can take.
 // A question is plain data, so app.js can save and restore a level half way through.
-const TRAILS = {}, SKILLS = {}; // each stream's levels.js adds its own trail and skill names
-const STAGES = { 1: 'Ages 1–2', 2: 'Ages 3–4', 3: 'Ages 5–6', 4: 'Ages 7–8', 5: 'Ages 9–10', 6: 'Expert' };
-const stageForAge = age => Math.min(5, Math.max(1, Math.ceil(age / 2)));
+const UNITS = {}, SKILLS = {}; // each stream's units.js adds its own units by age, and skill names
 const rnd = n => Math.floor(Math.random() * n);
 const between = (a, b) => a + rnd(b - a + 1);
 const pick = a => a[rnd(a.length)];
@@ -19,9 +17,9 @@ function draw(list, n, o, key = x => String(x)) {
   return shuffle(out.slice(0, n));
 }
 const others = (list, not, n) => shuffle([...new Set(list)].filter(x => !not.includes(x))).slice(0, n);
-// Hard mode, set by app.js just before a level makes its questions: more wrong answers, more cards, more spare letters.
-let HARD = 0;
-const wrongs = (list, not, n) => others(list, not, n + HARD * 2);
+// How far a stage pushes its questions, set by app.js just before they are made. Each step adds one wrong answer, card pair or spare letter.
+let STEP = 0;
+const wrongs = (list, not, n) => others(list, not, n + STEP);
 const e = w => ({ e: PIC[w] || w, w: PIC[w] ? w : '' });
 const t = x => ({ t: String(x) });
 function choice(key, ask, show, right, wrong, more = {}) {
@@ -30,7 +28,7 @@ function choice(key, ask, show, right, wrong, more = {}) {
 }
 function nearby(n, count = 2, step = 1, min = 0) {
   const near = [-3, -2, -1, 1, 2, 3, 4].map(d => n + d * step).filter(x => x >= min);
-  return shuffle(near).slice(0, count + HARD * 2);
+  return shuffle(near).slice(0, count + STEP);
 }
 const pickOf = (all, ws) => ws ? all.filter(a => W(ws).includes(a[0])) : all;
 const cap = (c, o) => o.letters === 'big' ? c.toUpperCase() : c;
@@ -44,3 +42,5 @@ const SUBJECTS = {
   writing: { name: 'Writing', what: 'Trace letters and tell stories' },
   matching: { name: 'Matching', what: 'Turn cards and find pairs' },
 };
+// Written questions with fixed answers. A row is [text shown, right answer, wrong answers...].
+const quiz = (ask, rows, more = {}) => o => draw(rows, o.n, o, r => r[0] || r[1]).map(([text, right, ...bad]) => choice(text || right, ask, text ? { t: text } : null, t(right), bad.map(t), { after: right, ...more }));
